@@ -1,130 +1,44 @@
 (() => {
-  const grid = document.getElementById("movieGrid");
-  const empty = document.getElementById("emptyState");
-  const search = document.getElementById("searchInput");
-  const backdrop = document.getElementById("modalBackdrop");
-  const toast = document.getElementById("toast");
-  const savedKey = "frame.saved.v2";
-  let activeFilter = "All";
-  let selected = null;
-  let currentItems = [];
-  let toastTimer;
-  let requestNumber = 0;
-  let searchTimer;
-
-  const getSaved = () => {
-    try { return JSON.parse(localStorage.getItem(savedKey) || "[]"); }
-    catch { return []; }
-  };
-  const setSaved = items => localStorage.setItem(savedKey, JSON.stringify(items));
-  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
-    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
-  }[c]));
-  function notify(message) {
-    toast.textContent = message;
-    toast.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove("show"), 2100);
-  }
-  function setStatus(message, isError = false) {
-    grid.innerHTML = "";
-    empty.classList.remove("hidden");
-    empty.querySelector("h3").textContent = isError ? "Couldn't load titles" : message;
-    empty.querySelector("p").textContent = isError
-      ? "Check your connection and try again."
-      : "FRAME is fetching the latest catalog from TMDB.";
-  }
-  function render(items) {
-    currentItems = items;
-    grid.innerHTML = items.map((m, i) => '<article class="movie-card" data-id="' + esc(m.id) + '" style="animation-delay:' + Math.min(i * 35, 240) + 'ms"><div class="poster-wrap">' +
-      (m.poster ? '<img loading="lazy" src="' + esc(m.poster) + '" alt="' + esc(m.title) + ' poster" onerror="this.style.opacity=\'.15\'">' : '<div class="poster-fallback">FRAME</div>') +
-      '<span class="card-type">' + esc(m.type) + '</span><div class="poster-overlay"><span class="poster-play">▶</span></div></div><div class="card-info"><div class="card-title">' +
-      esc(m.title) + '</div><div class="card-sub"><span>' + esc(m.year) + ' · ' + esc(m.genre) + '</span><span>★ ' + esc(m.rating) + '</span></div></div></article>'
-    ).join("");
-    empty.classList.toggle("hidden", items.length !== 0);
-    if (!items.length) {
-      empty.querySelector("h3").textContent = "No titles found";
-      empty.querySelector("p").textContent = "Try another search or choose a different category.";
-    }
-  }
-  async function loadCatalog() {
-    const id = ++requestNumber;
-    setStatus("Loading your collection…");
-    try {
-      const items = await window.FRAME_API.getCatalog({ query: search.value.trim(), filter: activeFilter });
-      if (id !== requestNumber) return;
-      render(items);
-    } catch (error) {
-      if (id !== requestNumber) return;
-      setStatus(error.message || "TMDB is temporarily unavailable.", true);
-      console.error("FRAME catalog:", error);
-    }
-  }
-  function showSaved() {
-    const items = getSaved();
-    render(items);
-    document.getElementById("browse").scrollIntoView({ behavior: "smooth" });
-    notify(items.length + " saved title" + (items.length === 1 ? "" : "s"));
-  }
-  function openDetails(item) {
-    selected = item;
-    document.getElementById("modalPoster").style.backgroundImage = item.poster ? "url('" + item.poster + "')" : "none";
-    document.getElementById("modalType").textContent = item.type.toUpperCase() + " · TMDB";
-    document.getElementById("modalTitle").textContent = item.title;
-    document.getElementById("modalMeta").textContent = item.year + " · " + item.genre + " · ★ " + item.rating;
-    document.getElementById("modalDescription").textContent = item.description;
-    document.getElementById("saveButton").textContent = getSaved().some(saved => saved.id === item.id) ? "✓ Saved to my list" : "＋ Add to my list";
-    document.getElementById("watchButton").onclick = () => window.FRAME_PLAYER.open(selected);
-    document.getElementById("sourcesButton").onclick = () => window.FRAME_PLAYER.open(selected, { manage: true });
-    backdrop.classList.remove("hidden");
-    document.body.style.overflow = "hidden";
-    window.FRAME_API.getDetails(item).then(details => {
-      if (selected && selected.id === item.id) {
-        selected = { ...item, ...details };
-        document.getElementById("modalDescription").textContent = details.description;
-        document.getElementById("modalMeta").textContent = details.year + " · " + details.genre + " · " + details.runtime + " · ★ " + details.rating;
-        if (details.backdrop) document.getElementById("modalPoster").style.backgroundImage = "url('" + details.backdrop + "')";
-      }
-    }).catch(error => console.warn("FRAME detail lookup:", error));
-  }
-  function closeDetails() {
-    backdrop.classList.add("hidden");
-    document.body.style.overflow = "";
-    selected = null;
-  }
-
-  grid.addEventListener("click", event => {
-    const card = event.target.closest(".movie-card");
-    if (!card) return;
-    const item = currentItems.find(m => m.id === card.dataset.id);
-    if (item) openDetails(item);
-  });
-  document.getElementById("filters").addEventListener("click", event => {
-    const button = event.target.closest("[data-filter]");
-    if (!button) return;
-    activeFilter = button.dataset.filter;
-    document.querySelectorAll(".filter").forEach(b => b.classList.toggle("active", b === button));
-    loadCatalog();
-  });
-  search.addEventListener("input", () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(loadCatalog, 260);
-  });
-  document.getElementById("saveButton").addEventListener("click", () => {
-    if (!selected) return;
-    const saved = getSaved();
-    const exists = saved.some(item => item.id === selected.id);
-    const next = exists ? saved.filter(item => item.id !== selected.id) : [selected, ...saved];
-    setSaved(next);
-    document.getElementById("saveButton").textContent = exists ? "＋ Add to my list" : "✓ Saved to my list";
-    notify(exists ? "Removed from your list" : "Added to your list");
-  });
-  document.getElementById("modalClose").addEventListener("click", closeDetails);
-  document.getElementById("closeDetails").addEventListener("click", closeDetails);
-  backdrop.addEventListener("click", event => { if (event.target === backdrop) closeDetails(); });
-  document.addEventListener("keydown", event => { if (event.key === "Escape") closeDetails(); });
-  document.getElementById("showSaved").addEventListener("click", showSaved);
-  document.getElementById("heroInfo").addEventListener("click", () => notify("FRAME uses TMDB metadata and supports authorized video sources."));
-  document.getElementById("menuToggle").addEventListener("click", () => document.getElementById("browse").scrollIntoView({ behavior: "smooth" }));
-  loadCatalog();
+  const $ = id => document.getElementById(id);
+  const grid=$("movieGrid"), empty=$("emptyState"), search=$("searchInput"), backdrop=$("modalBackdrop"), toast=$("toast");
+  const KEYS={saved:"frame.saved.v2",history:"frame.history.v1",profiles:"frame.profiles.v1",active:"frame.activeProfile.v1",channels:"frame.liveChannels.v1"};
+  let activeFilter="All", selected=null, currentItems=[], libraryMode="saved", page="home", toastTimer, requestNumber=0, searchTimer;
+  const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key)||JSON.stringify(fallback));}catch{return fallback;}};
+  const write=(key,value)=>localStorage.setItem(key,JSON.stringify(value));
+  const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const saved=()=>read(KEYS.saved,[]), history=()=>read(KEYS.history,[]);
+  function notify(message){toast.textContent=message;toast.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove("show"),2200);}
+  function setStatus(message,error=false){grid.innerHTML="";empty.classList.remove("hidden");empty.querySelector("h3").textContent=error?"Couldn't load titles":message;empty.querySelector("p").textContent=error?"Check your connection and try again.":"FRAME is loading the catalog.";}
+  function cardMarkup(m,i=0){return '<article class="movie-card" data-id="'+esc(m.id)+'" style="animation-delay:'+Math.min(i*28,220)+'ms"><div class="poster-wrap">'+(m.poster?'<img loading="lazy" src="'+esc(m.poster)+'" alt="'+esc(m.title)+' poster">':'<div class="poster-fallback">FRAME</div>')+'<span class="card-type">'+esc(m.type||"Title")+'</span><div class="poster-overlay"><span class="poster-play">▶</span></div></div><div class="card-info"><div class="card-title">'+esc(m.title)+'</div><div class="card-sub"><span>'+esc(m.year||"—")+' · '+esc(m.genre||"")+'</span><span>★ '+esc(m.rating||"—")+'</span></div></div></article>';}
+  function render(items,target=grid,emptyTarget=empty){target.innerHTML=items.map(cardMarkup).join("");if(emptyTarget)emptyTarget.classList.toggle("hidden",items.length!==0);if(target===grid){currentItems=items;$("catalogCount").textContent=items.length+" titles";}}
+  async function loadCatalog(){const id=++requestNumber;setStatus("Loading your collection…");try{const items=await window.FRAME_API.getCatalog({query:search.value.trim(),filter:activeFilter});if(id!==requestNumber)return;render(items);}catch(error){if(id!==requestNumber)return;setStatus(error.message||"TMDB is unavailable.",true);console.error("FRAME catalog:",error);}}
+  function getProfiles(){let profiles=read(KEYS.profiles,null);if(!Array.isArray(profiles)||!profiles.length){profiles=[{id:"main",name:"Tahsen",color:"#d6f36a"}];write(KEYS.profiles,profiles);}return profiles;}
+  function activeProfile(){const id=localStorage.getItem(KEYS.active)||getProfiles()[0].id;return getProfiles().find(p=>p.id===id)||getProfiles()[0];}
+  function updateProfileButton(){const p=activeProfile();$("profileButton").textContent=(p.name||"F").slice(0,1).toUpperCase();$("profileButton").title=p.name;}
+  function showProfiles(){const list=$("profileList");list.innerHTML=getProfiles().map(p=>'<button class="profile-choice" data-profile="'+esc(p.id)+'"><span class="profile-avatar" style="--profile-color:'+esc(p.color)+'">'+esc(p.name.slice(0,1).toUpperCase())+'</span><span>'+esc(p.name)+'</span><span class="profile-check">'+(p.id===activeProfile().id?"✓":"")+'</span></button>').join("");$("profileBackdrop").classList.remove("hidden");}
+  function openDetails(item){selected=item;$("modalPoster").style.backgroundImage=item.backdrop?"url('"+item.backdrop+"')":item.poster?"url('"+item.poster+"')":"none";$("modalType").textContent=(item.type||"TITLE").toUpperCase()+" · TMDB";$("modalTitle").textContent=item.title;$("modalMeta").textContent=item.year+" · "+item.genre+" · ★ "+item.rating;$("modalDescription").textContent=item.description;$("saveButton").textContent=saved().some(x=>x.id===item.id)?"✓ Saved to my list":"＋ Add to my list";$("watchButton").onclick=()=>startWatching(selected);$("sourcesButton").onclick=()=>window.FRAME_PLAYER.open(selected,{manage:true});backdrop.classList.remove("hidden");document.body.style.overflow="hidden";window.FRAME_API.getDetails(item).then(d=>{if(selected&&selected.id===item.id){selected={...item,...d};$("modalDescription").textContent=d.description;$("modalMeta").textContent=d.year+" · "+d.genre+" · "+d.runtime+" · ★ "+d.rating;if(d.backdrop)$("modalPoster").style.backgroundImage="url('"+d.backdrop+"')";}}).catch(()=>{});}
+  function closeDetails(){backdrop.classList.add("hidden");document.body.style.overflow="";selected=null;}
+  function startWatching(item){const list=history().filter(x=>x.id!==item.id);write(KEYS.history,[{...item,watchedAt:Date.now()},...list].slice(0,40));closeDetails();window.FRAME_PLAYER.open(item);}
+  function showContinue(){const items=history().slice(0,6);$("continueSection").classList.toggle("hidden",!items.length);$("continueGrid").innerHTML=items.map((m,i)=>'<button class="continue-tile" data-continue="'+esc(m.id)+'"><img src="'+esc(m.backdrop||m.poster||"")+'" alt=""><span><b>'+esc(m.title)+'</b><small>Continue watching · '+esc(m.year)+'</small></span><i>▶</i></button>').join("");}
+  function setPage(next){page=next;document.querySelectorAll("[data-page]").forEach(a=>a.classList.toggle("active",a.dataset.page===next));$("browse").classList.toggle("hidden",next==="live"||next==="library");$("livePage").classList.toggle("hidden",next!=="live");$("libraryPage").classList.toggle("hidden",next!=="library");$("continueSection").classList.toggle("hidden",next!=="home"||!history().length);$("hero").classList.toggle("hidden",next!=="home");if(next==="live"){renderChannels();return;}if(next==="library"){renderLibrary();return;}activeFilter=next==="movies"?"Film":next==="series"?"Series":next==="anime"?"Anime":"All";document.querySelectorAll("[data-filter]").forEach(b=>b.classList.toggle("active",b.dataset.filter===activeFilter));$("sectionTitle").innerHTML=next==="movies"?"Explore <em>movies.</em>":next==="series"?"Explore <em>series.</em>":next==="anime"?"Explore <em>anime.</em>":"Explore <em>FRAME.</em>";$("sectionEyebrow").textContent=next==="home"?"MADE FOR YOUR NEXT WATCH":next.toUpperCase()+" COLLECTION";loadCatalog();window.scrollTo({top:0,behavior:"smooth"});}
+  function renderLibrary(){const items=libraryMode==="saved"?saved():history();render(items,$("libraryGrid"),$("libraryEmpty"));$("libraryEmpty").querySelector("h3").textContent=items.length?"":"Nothing here yet";$("libraryEmpty").querySelector("p").textContent=libraryMode==="saved"?"Save titles to find them here.":"Start watching to build your history.";}
+  function renderChannels(){const channels=read(KEYS.channels,[]);$("liveGrid").innerHTML=channels.map((c,i)=>'<article class="live-channel"><div class="live-channel-art"><span>LIVE</span><b>'+esc(c.name)+'</b></div><div class="live-channel-foot"><span>'+esc(c.kind.toUpperCase())+'</span><button data-channel="'+i+'">Open player ↗</button><button data-delete-channel="'+i+'" aria-label="Delete channel">×</button></div></article>').join("");$("liveEmpty").classList.toggle("hidden",channels.length>0);}
+  function addChannel(){const name=prompt("Channel name");if(!name)return;const url=prompt("Authorized HLS (.m3u8) or MP4 stream URL");if(!url)return;if(!/^https?:\/\//i.test(url)){notify("Please enter an HTTP(S) stream URL.");return;}const channels=read(KEYS.channels,[]);channels.push({name:name.trim(),url:url.trim(),kind:url.includes(".m3u8")?"HLS":"VIDEO"});write(KEYS.channels,channels);renderChannels();notify("Channel added.");}
+  grid.addEventListener("click",e=>{const card=e.target.closest(".movie-card");if(card){const item=currentItems.find(m=>m.id===card.dataset.id);if(item)openDetails(item);}});
+  $("filters").addEventListener("click",e=>{const b=e.target.closest("[data-filter]");if(!b)return;activeFilter=b.dataset.filter;document.querySelectorAll("[data-filter]").forEach(x=>x.classList.toggle("active",x===b));loadCatalog();});
+  search.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{setPage("home");loadCatalog();},280);});
+  $("saveButton").addEventListener("click",()=>{if(!selected)return;const list=saved(),exists=list.some(x=>x.id===selected.id);write(KEYS.saved,exists?list.filter(x=>x.id!==selected.id):[selected,...list]);$("saveButton").textContent=exists?"＋ Add to my list":"✓ Saved to my list";notify(exists?"Removed from your list":"Added to your list");});
+  $("modalClose").onclick=$("closeDetails").onclick=closeDetails;backdrop.addEventListener("click",e=>{if(e.target===backdrop)closeDetails();});
+  $("profileButton").onclick=showProfiles;$("profileClose").onclick=()=>$("profileBackdrop").classList.add("hidden");$("profileBackdrop").addEventListener("click",e=>{if(e.target.id==="profileBackdrop")e.currentTarget.classList.add("hidden");});
+  $("profileList").addEventListener("click",e=>{const b=e.target.closest("[data-profile]");if(!b)return;localStorage.setItem(KEYS.active,b.dataset.profile);updateProfileButton();$("profileBackdrop").classList.add("hidden");notify("Profile switched.");});
+  $("addProfile").onclick=()=>{const name=prompt("New profile name");if(!name||!name.trim())return;const profiles=getProfiles();if(profiles.length>=6){notify("You can create up to 6 local profiles.");return;}const colors=["#d6f36a","#8ac8ff","#e8a0ff","#ffb47d","#9be5cf","#f18c9b"];const p={id:"p-"+Date.now(),name:name.trim().slice(0,24),color:colors[profiles.length%colors.length]};profiles.push(p);write(KEYS.profiles,profiles);localStorage.setItem(KEYS.active,p.id);updateProfileButton();showProfiles();};
+  $("showSaved")?.addEventListener("click",()=>{setPage("library");libraryMode="saved";renderLibrary();});
+  document.querySelectorAll("[data-page]").forEach(a=>a.addEventListener("click",e=>{e.preventDefault();setPage(a.dataset.page);}));
+  $("libraryPage").addEventListener("click",e=>{const tab=e.target.closest("[data-library]");if(tab){libraryMode=tab.dataset.library;document.querySelectorAll("[data-library]").forEach(x=>x.classList.toggle("active",x===tab));renderLibrary();}});
+  $("libraryGrid").addEventListener("click",e=>{const card=e.target.closest(".movie-card");if(card){const item=[...saved(),...history()].find(x=>x.id===card.dataset.id);if(item)openDetails(item);}});
+  $("continueGrid").addEventListener("click",e=>{const b=e.target.closest("[data-continue]");if(b){const item=history().find(x=>x.id===b.dataset.continue);if(item)startWatching(item);}});
+  $("liveGrid").addEventListener("click",e=>{const b=e.target.closest("[data-channel]");if(b){const c=read(KEYS.channels,[])[Number(b.dataset.channel)];if(c){const item={id:"live-"+b.dataset.channel,tmdbId:"",mediaType:"movie",title:c.name};window.FRAME_PLAYER.open(item);notify("Add this channel's URL in the player source manager to start playback.");}}const d=e.target.closest("[data-delete-channel]");if(d){const list=read(KEYS.channels,[]);list.splice(Number(d.dataset.deleteChannel),1);write(KEYS.channels,list);renderChannels();}});
+  $("addChannel").onclick=addChannel;$("heroWatch").onclick=()=>setPage("movies");$("heroDetails").onclick=()=>notify("FRAME brings your entertainment into one place.");$("menuToggle").onclick=()=>{document.querySelector(".desktop-nav").classList.toggle("nav-open");};
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeDetails();$("profileBackdrop").classList.add("hidden");}});
+  updateProfileButton();showContinue();loadCatalog();
 })();
