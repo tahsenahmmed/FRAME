@@ -266,22 +266,43 @@
       showMessage("Browser torrent support could not load: " + (error.message || "unknown error"), true);
     }
   }
+  function addMagnetFallback(source, foot) {
+    if (!foot) return;
+    foot.querySelectorAll(".frame-magnet-fallback,.frame-magnet-copy").forEach(node => node.remove());
+    const openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "frame-magnet-fallback";
+    openButton.textContent = "Open in torrent app ↗";
+    openButton.addEventListener("click", () => {
+      showMessage("Handing the magnet link to Android… If nothing opens, install a torrent client that supports magnet links, then try again.", false);
+      window.location.href = source.url;
+    });
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "frame-magnet-copy";
+    copyButton.textContent = "Copy magnet link";
+    copyButton.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(source.url);
+        showMessage("Magnet link copied. Open your torrent app and paste it there.");
+      } catch {
+        showMessage("Clipboard access is blocked. Select and copy the magnet URI from the source manager.", true);
+      }
+    });
+    foot.appendChild(openButton);
+    foot.appendChild(copyButton);
+  }
   function playSource(source) {
     autoQueue = [];
     autoQueueIndex = -1;
     if (source.kind === "magnet") {
       playMagnet(source);
-      const foot = root.querySelector(".frame-playback-foot");
-      if (foot && !foot.querySelector(".frame-magnet-fallback")) {
-        const link = document.createElement("a");
-        link.className = "frame-magnet-fallback";
-        link.href = source.url;
-        link.textContent = "Open magnet in external torrent client ↗";
-        foot.appendChild(link);
-      }
+      addMagnetFallback(source, root.querySelector(".frame-playback-foot"));
     } else {
       const fallback = root.querySelector(".frame-magnet-fallback");
+      const copy = root.querySelector(".frame-magnet-copy");
       if (fallback) fallback.remove();
+      if (copy) copy.remove();
       playDirect(source);
     }
   }
@@ -308,13 +329,7 @@
         foot.textContent = source.kind === "magnet"
           ? "Addon result. Torrent playback depends on compatible WebRTC peers or an external torrent client. "
           : "Public-domain addon result. Verify the item's rights and playback availability. ";
-        if (source.kind === "magnet") {
-          const fallback = document.createElement("a");
-          fallback.className = "frame-magnet-fallback";
-          fallback.href = source.url;
-          fallback.textContent = "Open magnet in external torrent client ↗";
-          foot.appendChild(fallback);
-        }
+        if (source.kind === "magnet") addMagnetFallback(source, foot);
       }
     });
     root.querySelector(".frame-playback-close").addEventListener("click", close);
