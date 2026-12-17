@@ -69,7 +69,7 @@
       '<header class="frame-playback-head"><div><div class="eyebrow muted">NOW PLAYING</div><h2 class="frame-playback-title"></h2></div><button class="frame-playback-close" aria-label="Close player">×</button></header>' +
       '<div class="frame-video-wrap"><video id="frameVideo" class="video-js vjs-big-play-centered" controls playsinline preload="metadata"></video></div>' +
       '<div class="frame-player-status" role="status">Choose a source to start playback.</div>' +
-      '<section class="frame-discovery"><div class="frame-discovery-head"><div><div class="frame-panel-title">AUTOMATIC DISCOVERY</div><p class="frame-source-hint">Authorized public-domain catalog</p></div><button type="button" class="frame-discover-button">↻ Find sources</button></div><div class="frame-discovered-list"><p class="frame-no-sources">Searching catalog…</p></div></section>' +
+      '<section class="frame-discovery"><div class="frame-discovery-head"><div><div class="frame-panel-title">AUTOMATIC DISCOVERY</div><p class="frame-source-hint">Stremio-compatible public-domain addon</p></div><button type="button" class="frame-discover-button">↻ Find sources</button></div><div class="frame-discovered-list"><p class="frame-no-sources">Connecting to Stremio addon…</p></div></section>' +
       '<div class="frame-source-layout"><section><div class="frame-panel-title">AVAILABLE SOURCES</div><div class="frame-source-list"></div>'
       '<div class="frame-test-row"><button type="button" data-test="mp4">Try sample MP4</button><button type="button" data-test="hls">Try sample HLS</button></div></section>' +
       '<section class="frame-source-editor"><div class="frame-panel-title">ADD A SOURCE</div><form class="frame-source-form">' +
@@ -98,26 +98,32 @@
     const list = root.querySelector(".frame-discovered-list");
     const button = root.querySelector(".frame-discover-button");
     if (!list || !activeItem) return;
-    list.innerHTML = '<p class="frame-no-sources">Searching Internet Archive…</p>';
+    list.innerHTML = '<p class="frame-no-sources">Querying the connected Stremio addon…</p>';
     if (button) { button.disabled = true; button.textContent = "Searching…"; }
     try {
-      const params = new URLSearchParams({ title: activeItem.title || "" });
+      const params = new URLSearchParams({
+        tmdbId: String(activeItem.tmdbId || ""),
+        mediaType: activeItem.mediaType || "movie"
+      });
       const response = await fetch(RESOLVER_URL + "?" + params.toString());
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Source discovery failed.");
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Addon source discovery failed.");
       discoveredSources = Array.isArray(data.sources) ? data.sources : [];
       if (!discoveredSources.length) {
-        list.innerHTML = '<p class="frame-no-sources">No matching public-domain streams found. You can still add your own source below.</p>';
+        list.innerHTML = '<p class="frame-no-sources">' + esc(data.notice || "The connected addon returned no sources for this title.") + '</p>';
       } else {
         list.innerHTML = discoveredSources.map((source, index) =>
-          '<div class="frame-source-row"><button class="frame-source-play" type="button" data-discovered="' + index + '"><span>▶</span><span><b>' +
-          esc(source.title) + '</b><small>' + esc(source.label) + (source.size ? ' · ' + (source.size / 1073741824).toFixed(2) + ' GB' : '') +
-          '</small></span></button><a class="frame-source-remove" href="' + esc(source.page) + '" target="_blank" rel="noopener" aria-label="View catalog item">↗</a></div>'
+          '<div class="frame-source-row"><button class="frame-source-play" type="button" data-discovered="' + index + '"><span>' +
+          (source.kind === "magnet" ? "◈" : "▶") + '</span><span><b>' + esc(source.title || source.label || "Addon source") +
+          '</b><small>' + esc(source.label || source.type || "Stremio addon") + (source.kind === "magnet" ? " · Torrent" : " · Direct stream") +
+          '</small></span></button><span class="frame-source-remove" aria-hidden="true">' + (source.kind === "magnet" ? "MAGNET" : "HTTP") + '</span></div>'
         ).join("");
       }
-      showMessage(discoveredSources.length + " catalog candidate(s) found. Check each item's rights before playback.");
+      showMessage(discoveredSources.length + " source(s) returned by " + (data.provider || "the connected addon") + ".");
     } catch (error) {
-      list.innerHTML = '<p class="frame-no-sources">' + esc(error.message || "Source discovery is unavailable.") + '</p>';
+      discoveredSources = [];
+      list.innerHTML = '<p class="frame-no-sources">' + esc(error.message || "Addon source discovery is unavailable.") + '</p>';
+      showMessage(error.message || "Addon source discovery failed.", true);
     } finally {
       if (button) { button.disabled = false; button.textContent = "↻ Find sources"; }
     }
@@ -221,7 +227,18 @@
       if (!source) return;
       playSource(source);
       const foot = root.querySelector(".frame-playback-foot");
-      if (foot) foot.innerHTML = 'Catalog: <a href="' + esc(source.page) + '" target="_blank" rel="noopener">View item and rights information ↗</a>';
+      if (foot) {
+        foot.textContent = source.kind === "magnet"
+          ? "Public-domain addon result. Torrent playback depends on compatible WebRTC peers or an external torrent client. "
+          : "Public-domain addon result. Verify the item's rights and playback availability. ";
+        if (source.kind === "magnet") {
+          const fallback = document.createElement("a");
+          fallback.className = "frame-magnet-fallback";
+          fallback.href = source.url;
+          fallback.textContent = "Open magnet in external torrent client ↗";
+          foot.appendChild(fallback);
+        }
+      }
     });
     root.querySelector(".frame-playback-close").addEventListener("click", close);
     root.querySelector(".frame-playback-backdrop").addEventListener("click", event => {
