@@ -74,6 +74,8 @@
     document.getElementById("modalMeta").textContent = item.year + " · " + item.genre + " · ★ " + item.rating;
     document.getElementById("modalDescription").textContent = item.description;
     document.getElementById("saveButton").textContent = getSaved().some(saved => saved.id === item.id) ? "✓ Saved to my list" : "＋ Add to my list";
+    document.getElementById("watchButton").onclick = () => window.FRAME_PLAYER.open(selected);
+    document.getElementById("sourcesButton").onclick = () => window.FRAME_PLAYER.open(selected, { manage: true });
     backdrop.classList.remove("hidden");
     document.body.style.overflow = "hidden";
     window.FRAME_API.getDetails(item).then(details => {
@@ -122,7 +124,7 @@
   backdrop.addEventListener("click", event => { if (event.target === backdrop) closeDetails(); });
   document.addEventListener("keydown", event => { if (event.key === "Escape") closeDetails(); });
   document.getElementById("showSaved").addEventListener("click", showSaved);
-  document.getElementById("heroInfo").addEventListener("click", () => notify("FRAME uses TMDB for movie and TV metadata. Playback is not connected yet."));
+  document.getElementById("heroInfo").addEventListener("click", () => notify("FRAME uses TMDB metadata and supports authorized video sources."));
   document.getElementById("menuToggle").addEventListener("click", () => document.getElementById("browse").scrollIntoView({ behavior: "smooth" }));
   loadCatalog();
 })();
