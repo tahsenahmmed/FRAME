@@ -69,13 +69,13 @@
       '<header class="frame-playback-head"><div><div class="eyebrow muted">NOW PLAYING</div><h2 class="frame-playback-title"></h2></div><button class="frame-playback-close" aria-label="Close player">×</button></header>' +
       '<div class="frame-video-wrap"><video id="frameVideo" class="video-js vjs-big-play-centered" controls playsinline preload="metadata"></video></div>' +
       '<div class="frame-player-status" role="status">Choose a source to start playback.</div>' +
-      '<section class="frame-discovery"><div class="frame-discovery-head"><div><div class="frame-panel-title">AUTOMATIC DISCOVERY</div><p class="frame-source-hint">Authorized Stremio-compatible addon</p></div><div class="frame-discovery-actions"><button type="button" class="frame-auto-button">⚡ Auto-select best</button><button type="button" class="frame-discover-button">↻ Find sources</button></div></div><div class="frame-addon-settings"><label>Backend addon connection</label><p class="frame-source-hint">Public Domain Movies · Connected centrally through FRAME backend. Source discovery is shared across devices; no per-device manifest setup required.</p></div><div class="frame-discovered-list"><p class="frame-no-sources">Connecting to Stremio addon…</p></div></section>' +
-      '<div class="frame-source-layout"><section><div class="frame-panel-title">AVAILABLE SOURCES</div><div class="frame-source-list"></div>'
+      '<section class="frame-discovery"><div class="frame-discovery-head"><div><div class="frame-panel-title">AUTOMATIC DISCOVERY</div><p class="frame-source-hint">Authorized Stremio-compatible addon</p></div><div class="frame-discovery-actions"><button type="button" class="frame-auto-button">⚡ Auto-select best</button><button type="button" class="frame-discover-button">↻ Find sources</button></div></div><div class="frame-addon-settings"><label>Backend addon connection</label><p class="frame-source-hint">Connected centrally through FRAME backend. Source discovery is shared across devices; no per-device manifest setup required.</p></div><div class="frame-discovered-list"><p class="frame-no-sources">Connecting to Stremio addon…</p></div></section>' +
+      '<div class="frame-source-layout"><section><div class="frame-panel-title">AVAILABLE SOURCES</div><div class="frame-source-list"></div>' +
       '<div class="frame-test-row"><button type="button" data-test="mp4">Try sample MP4</button><button type="button" data-test="hls">Try sample HLS</button></div></section>' +
       '<section class="frame-source-editor"><div class="frame-panel-title">ADD A SOURCE</div><form class="frame-source-form">' +
       '<select name="kind" aria-label="Source type"><option value="direct">Direct video / HLS URL</option><option value="magnet">Magnet link</option></select>' +
       '<input name="label" maxlength="60" placeholder="Source label (e.g. 1080p)" aria-label="Source label">' +
-      '<input name="url" type="url" placeholder="https://… or magnet:?…" required aria-label="Source URL">' +
+      '<input name="url" type="text" placeholder="https://… or magnet:?…" required aria-label="Source URL">' +
       '<button class="button button-primary" type="submit">＋ Add source</button></form>' +
       '<p class="frame-source-hint">Sources are saved on this device. Add only media you own or are authorized to access.</p></section></div>' +
       '<div class="frame-playback-foot">Direct sources require a browser-compatible format and CORS access. Browser torrents require WebRTC-capable peers.</div></section></div>';
@@ -171,7 +171,8 @@
           '</small></span></button><span class="frame-source-remove" aria-hidden="true">' + (source.kind === "magnet" ? "MAGNET" : "HTTP") + '</span></div>'
         ).join("");
       }
-      showMessage(discoveredSources.length + " source(s) returned by " + (data.provider || "the connected addon") + ".");\n      if (discoveredSources.some(source => source.kind === "direct")) await autoSelectBestSource(discoveredSources);
+      showMessage(discoveredSources.length + " source(s) returned by " + (data.provider || "the connected addon") + ".");
+      if (discoveredSources.some(source => source.kind === "direct")) await autoSelectBestSource(discoveredSources);
     } catch (error) {
       discoveredSources = [];
       list.innerHTML = '<p class="frame-no-sources">' + esc(error.message || "Addon source discovery is unavailable.") + '</p>';
@@ -271,7 +272,8 @@
     root.innerHTML = playerMarkup();
     root.querySelector(".frame-playback-title").textContent = item.title || "FRAME player";
     renderSources();
-    root.querySelector(".frame-discover-button").addEventListener("click", discoverSources);\n    root.querySelector(".frame-auto-button").addEventListener("click", () => autoSelectBestSource(discoveredSources.length ? discoveredSources : sourcesFor(activeItem)));
+    root.querySelector(".frame-discover-button").addEventListener("click", discoverSources);
+    root.querySelector(".frame-auto-button").addEventListener("click", () => autoSelectBestSource(discoveredSources.length ? discoveredSources : sourcesFor(activeItem)));
     root.querySelector(".frame-discovered-list").addEventListener("click", event => {
       const button = event.target.closest("[data-discovered]");
       if (!button) return;
@@ -281,7 +283,7 @@
       const foot = root.querySelector(".frame-playback-foot");
       if (foot) {
         foot.textContent = source.kind === "magnet"
-          ? "Public-domain addon result. Torrent playback depends on compatible WebRTC peers or an external torrent client. "
+          ? "Addon result. Torrent playback depends on compatible WebRTC peers or an external torrent client. "
           : "Public-domain addon result. Verify the item's rights and playback availability. ";
         if (source.kind === "magnet") {
           const fallback = document.createElement("a");
