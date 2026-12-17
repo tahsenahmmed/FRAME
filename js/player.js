@@ -69,7 +69,7 @@
       '<header class="frame-playback-head"><div><div class="eyebrow muted">NOW PLAYING</div><h2 class="frame-playback-title"></h2></div><button class="frame-playback-close" aria-label="Close player">×</button></header>' +
       '<div class="frame-video-wrap"><video id="frameVideo" class="video-js vjs-big-play-centered" controls playsinline preload="metadata"></video></div>' +
       '<div class="frame-player-status" role="status">Choose a source to start playback.</div>' +
-      '<section class="frame-discovery"><div class="frame-discovery-head"><div><div class="frame-panel-title">AUTOMATIC DISCOVERY</div><p class="frame-source-hint">Authorized Stremio-compatible addon</p></div><button type="button" class="frame-discover-button">↻ Find sources</button></div><div class="frame-addon-settings"><label>Backend addon connection</label><p class="frame-source-hint">Public Domain Movies · Connected centrally through FRAME backend. Source discovery is shared across devices; no per-device manifest setup required.</p></div><div class="frame-discovered-list"><p class="frame-no-sources">Connecting to Stremio addon…</p></div></section>' +
+      '<section class="frame-discovery"><div class="frame-discovery-head"><div><div class="frame-panel-title">AUTOMATIC DISCOVERY</div><p class="frame-source-hint">Authorized Stremio-compatible addon</p></div><div class="frame-discovery-actions"><button type="button" class="frame-auto-button">⚡ Auto-select best</button><button type="button" class="frame-discover-button">↻ Find sources</button></div></div><div class="frame-addon-settings"><label>Backend addon connection</label><p class="frame-source-hint">Public Domain Movies · Connected centrally through FRAME backend. Source discovery is shared across devices; no per-device manifest setup required.</p></div><div class="frame-discovered-list"><p class="frame-no-sources">Connecting to Stremio addon…</p></div></section>' +
       '<div class="frame-source-layout"><section><div class="frame-panel-title">AVAILABLE SOURCES</div><div class="frame-source-list"></div>'
       '<div class="frame-test-row"><button type="button" data-test="mp4">Try sample MP4</button><button type="button" data-test="hls">Try sample HLS</button></div></section>' +
       '<section class="frame-source-editor"><div class="frame-panel-title">ADD A SOURCE</div><form class="frame-source-form">' +
@@ -93,6 +93,58 @@
       '</b><small>' + (source.kind === "magnet" ? "WebTorrent / magnet" : esc(source.type || "Video URL")) + '</small></span></button>' +
       '<button class="frame-source-remove" type="button" data-remove="' + index + '" aria-label="Remove source">×</button></div>'
     ).join("");
+  }
+  async function probeDirectSource(source) {
+    const started = performance.now();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(source.url, {
+        method: "GET",
+        headers: { Range: "bytes=0-524287" },
+        cache: "no-store",
+        signal: controller.signal
+      });
+      if (!response.ok && response.status !== 206) throw new Error("HTTP " + response.status);
+      const reader = response.body && response.body.getReader ? response.body.getReader() : null;
+      let bytes = 0;
+      if (reader) {
+        const first = await reader.read();
+        if (!first.done && first.value) bytes = first.value.byteLength;
+        try { await reader.cancel(); } catch {}
+      }
+      const elapsed = Math.max(1, performance.now() - started);
+      const latency = elapsed;
+      const mbps = bytes ? (bytes * 8 / 1000000) / (elapsed / 1000) : 0;
+      return { source, latency, mbps, ok: true };
+    } catch (error) {
+      return { source, latency: Infinity, mbps: 0, ok: false, error: error.message };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  async function autoSelectBestSource(candidates = discoveredSources) {
+    const direct = candidates.filter(source => source && source.kind === "direct" && /^https?:\/\//i.test(source.url || ""));
+    if (!direct.length) {
+      showMessage("No probeable direct video sources are available. Magnet sources need peer connection and download measurements, so choose one manually.", true);
+      return;
+    }
+    showMessage("Testing server latency and initial download speed…");
+    const results = await Promise.all(direct.map(probeDirectSource));
+    const healthy = results.filter(result => result.ok);
+    if (!healthy.length) {
+      showMessage("Could not measure any direct source. The servers may block browser testing (CORS) or be offline.", true);
+      return;
+    }
+    healthy.sort((a, b) => {
+      const aScore = (a.mbps || 0) * 0.75 - a.latency * 0.025;
+      const bScore = (b.mbps || 0) * 0.75 - b.latency * 0.025;
+      return bScore - aScore;
+    });
+    const best = healthy[0];
+    const label = best.source.label || best.source.title || "Best available source";
+    showMessage("Selected " + label + " · " + Math.round(best.latency) + " ms response · " + (best.mbps ? best.mbps.toFixed(1) + " Mbps initial throughput" : "speed unavailable") + ". Starting playback…");
+    playSource(best.source);
   }
   async function discoverSources() {
     const list = root.querySelector(".frame-discovered-list");
@@ -119,7 +171,7 @@
           '</small></span></button><span class="frame-source-remove" aria-hidden="true">' + (source.kind === "magnet" ? "MAGNET" : "HTTP") + '</span></div>'
         ).join("");
       }
-      showMessage(discoveredSources.length + " source(s) returned by " + (data.provider || "the connected addon") + ".");
+      showMessage(discoveredSources.length + " source(s) returned by " + (data.provider || "the connected addon") + ".");\n      if (discoveredSources.some(source => source.kind === "direct")) await autoSelectBestSource(discoveredSources);
     } catch (error) {
       discoveredSources = [];
       list.innerHTML = '<p class="frame-no-sources">' + esc(error.message || "Addon source discovery is unavailable.") + '</p>';
@@ -219,7 +271,7 @@
     root.innerHTML = playerMarkup();
     root.querySelector(".frame-playback-title").textContent = item.title || "FRAME player";
     renderSources();
-    root.querySelector(".frame-discover-button").addEventListener("click", discoverSources);
+    root.querySelector(".frame-discover-button").addEventListener("click", discoverSources);\n    root.querySelector(".frame-auto-button").addEventListener("click", () => autoSelectBestSource(discoveredSources.length ? discoveredSources : sourcesFor(activeItem)));
     root.querySelector(".frame-discovered-list").addEventListener("click", event => {
       const button = event.target.closest("[data-discovered]");
       if (!button) return;
