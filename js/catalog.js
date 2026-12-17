@@ -1,11 +1,68 @@
-// Demo catalog only. Replace with authorized catalog/API data in a later phase.
-window.FRAME_CATALOG = [
- {id:'arrival',title:'Arrival',year:2016,type:'Film',genre:'Science Fiction',rating:'7.9',runtime:'1h 56m',poster:'https://image.tmdb.org/t/p/w500/x2FJsf1Elmaps8q8v2Cw7s9qT8.png',backdrop:'https://image.tmdb.org/t/p/w1280/2hC8HHRU7W6wQVtT2p8v8Q4Z7Z.jpg',description:'A linguist is recruited by the military to communicate with mysterious spacecraft that have landed around the world. A thoughtful science-fiction story about language, time, and human connection.'},
- {id:'interstellar',title:'Interstellar',year:2014,type:'Film',genre:'Adventure',rating:'8.7',runtime:'2h 49m',poster:'https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg',description:'A team of explorers travels beyond this galaxy to discover whether mankind has a future among the stars.'},
- {id:'planet-earth',title:'Planet Earth II',year:2016,type:'Documentary',genre:'Nature',rating:'9.5',runtime:'6 episodes',poster:'https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=600&q=80',description:'An extraordinary journey through the most spectacular habitats on Earth, revealing the remarkable lives of the animals that inhabit them.'},
- {id:'severance',title:'Severance',year:2022,type:'Series',genre:'Mystery',rating:'8.7',runtime:'2 seasons',poster:'https://image.tmdb.org/t/p/w500/lFf6LLrQjYldcZItzOkGmMMigP7.jpg',description:'Employees at a mysterious company undergo a procedure that separates their work memories from their personal lives.'},
- {id:'dune',title:'Dune: Part Two',year:2024,type:'Film',genre:'Science Fiction',rating:'8.5',runtime:'2h 47m',poster:'https://image.tmdb.org/t/p/w500/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',description:'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.'},
- {id:'our-planet',title:'Our Planet',year:2019,type:'Documentary',genre:'Nature',rating:'9.0',runtime:'8 episodes',poster:'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?auto=format&fit=crop&w=600&q=80',description:'A landmark nature series exploring the planet’s most precious species and fragile habitats.'},
- {id:'the-expanse',title:'The Expanse',year:2015,type:'Series',genre:'Science Fiction',rating:'8.5',runtime:'6 seasons',poster:'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=600&q=80',description:'In a colonized solar system, political tensions and a missing-person case threaten to ignite a system-wide conflict.'},
- {id:'the-martian',title:'The Martian',year:2015,type:'Film',genre:'Adventure',rating:'8.0',runtime:'2h 24m',poster:'https://image.tmdb.org/t/p/w500/5aGhaIHYuQbqlHWvWqMCs9uSn2.jpg',description:'An astronaut stranded on Mars must rely on ingenuity and determination to survive while Earth works to bring him home.'}
-];
+(() => {
+  const BASE = "https://hdgawtdlquqjkxebxsat.supabase.co/functions/v1/tmdb-proxy";
+  const IMAGE = "https://image.tmdb.org/t/p/";
+  const genres = {
+    28:"Action",12:"Adventure",16:"Animation",35:"Comedy",80:"Crime",99:"Documentary",
+    18:"Drama",10751:"Family",14:"Fantasy",36:"History",27:"Horror",10402:"Music",
+    9648:"Mystery",10749:"Romance",878:"Science Fiction",10770:"TV Movie",53:"Thriller",
+    10752:"War",37:"Western",10759:"Action & Adventure",10762:"Kids",10763:"News",
+    10764:"Reality",10765:"Sci-Fi & Fantasy",10766:"Soap",10767:"Talk",10768:"War & Politics"
+  };
+  async function request(path, params = {}) {
+    const url = new URL(BASE + "/" + path);
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, value);
+    });
+    const response = await fetch(url);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.status_message || data.error || "TMDB request failed (" + response.status + ")");
+    return data;
+  }
+  function normalize(item, forcedType) {
+    const media = forcedType || item.media_type || (item.title ? "movie" : "tv");
+    const ids = item.genre_ids || (item.genres || []).map(g => g.id);
+    const names = item.genres ? item.genres.map(g => g.name) : ids.map(id => genres[id]).filter(Boolean);
+    const documentary = ids.includes(99) || names.includes("Documentary");
+    return {
+      id: media + "-" + item.id,
+      tmdbId: item.id,
+      mediaType: media,
+      title: item.title || item.name || "Untitled",
+      year: (item.release_date || item.first_air_date || "").slice(0, 4) || "—",
+      type: documentary ? "Documentary" : media === "tv" ? "Series" : "Film",
+      genre: names.slice(0, 2).join(" / ") || "Uncategorized",
+      rating: Number(item.vote_average || 0).toFixed(1),
+      runtime: item.runtime ? item.runtime + " min" : item.number_of_seasons ? item.number_of_seasons + (item.number_of_seasons === 1 ? " season" : " seasons") : media === "tv" ? "Series" : "Feature film",
+      poster: item.poster_path ? IMAGE + "w500" + item.poster_path : "",
+      backdrop: item.backdrop_path ? IMAGE + "w1280" + item.backdrop_path : "",
+      description: item.overview || "No description is available for this title.",
+      popularity: item.popularity || 0
+    };
+  }
+  async function getCatalog({ query = "", filter = "All", page = 1 } = {}) {
+    let items;
+    if (query.trim()) {
+      const [movies, shows] = await Promise.all([
+        request("search/movie", { query: query.trim(), page, include_adult: "false" }),
+        request("search/tv", { query: query.trim(), page })
+      ]);
+      items = [
+        ...(movies.results || []).map(item => normalize(item, "movie")),
+        ...(shows.results || []).map(item => normalize(item, "tv"))
+      ].sort((a, b) => b.popularity - a.popularity);
+    } else {
+      const data = await request("trending");
+      items = (data.results || []).filter(item => item.media_type === "movie" || item.media_type === "tv").map(item => normalize(item));
+    }
+    if (filter === "Documentary") return items.filter(item => item.type === "Documentary");
+    if (filter === "Film") return items.filter(item => item.mediaType === "movie" && item.type !== "Documentary");
+    if (filter === "Series") return items.filter(item => item.mediaType === "tv");
+    return items;
+  }
+  async function getDetails(item) {
+    const data = await request(item.mediaType + "/" + item.tmdbId, { language: "en-US" });
+    return normalize(data, item.mediaType);
+  }
+  window.FRAME_API = { getCatalog, getDetails };
+  window.FRAME_CATALOG = [];
+})();
