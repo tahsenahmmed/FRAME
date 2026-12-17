@@ -1,0 +1,234 @@
+(() => {
+  const STORE_KEY = "frame.sources.v1";
+  const root = document.getElementById("playbackRoot");
+  const TEST_MP4 = "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4";
+  const TEST_HLS = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+  let player = null;
+  let torrentClient = null;
+  let activeTorrent = null;
+  let activeItem = null;
+  let videoJsPromise = null;
+
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
+  const keyFor = item => String(item.mediaType || "movie") + ":" + String(item.tmdbId || item.id);
+  function readStore() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch { return {}; }
+  }
+  function sourcesFor(item) { return readStore()[keyFor(item)] || []; }
+  function writeSources(item, sources) {
+    const store = readStore();
+    store[keyFor(item)] = sources;
+    localStorage.setItem(STORE_KEY, JSON.stringify(store));
+  }
+  function loadCss() {
+    if (document.querySelector('link[data-videojs-css]')) return;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "https://vjs.zencdn.net/8.23.4/video-js.css";
+    link.dataset.videojsCss = "1";
+    document.head.appendChild(link);
+  }
+  function loadVideoJs() {
+    if (window.videojs) return Promise.resolve(window.videojs);
+    if (videoJsPromise) return videoJsPromise;
+    videoJsPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://vjs.zencdn.net/8.23.4/video.min.js";
+      script.onload = () => window.videojs ? resolve(window.videojs) : reject(new Error("Video.js did not initialize."));
+      script.onerror = () => reject(new Error("Could not load the Video.js player library."));
+      document.head.appendChild(script);
+    });
+    return videoJsPromise;
+  }
+  function cleanupPlayback() {
+    if (activeTorrent && typeof activeTorrent.destroy === "function") {
+      try { activeTorrent.destroy(); } catch {}
+    }
+    activeTorrent = null;
+    if (torrentClient) {
+      try { torrentClient.destroy(); } catch {}
+      torrentClient = null;
+    }
+    if (player) {
+      try { player.dispose(); } catch {}
+      player = null;
+    }
+  }
+  function showMessage(message, error = false) {
+    const status = root.querySelector(".frame-player-status");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("is-error", error);
+  }
+  function playerMarkup() {
+    return '<div class="frame-playback-backdrop"><section class="frame-playback" role="dialog" aria-modal="true" aria-label="FRAME video player">' +
+      '<header class="frame-playback-head"><div><div class="eyebrow muted">NOW PLAYING</div><h2 class="frame-playback-title"></h2></div><button class="frame-playback-close" aria-label="Close player">×</button></header>' +
+      '<div class="frame-video-wrap"><video id="frameVideo" class="video-js vjs-big-play-centered" controls playsinline preload="metadata"></video></div>' +
+      '<div class="frame-player-status" role="status">Choose a source to start playback.</div>' +
+      '<div class="frame-source-layout"><section><div class="frame-panel-title">AVAILABLE SOURCES</div><div class="frame-source-list"></div>' +
+      '<div class="frame-test-row"><button type="button" data-test="mp4">Try sample MP4</button><button type="button" data-test="hls">Try sample HLS</button></div></section>' +
+      '<section class="frame-source-editor"><div class="frame-panel-title">ADD A SOURCE</div><form class="frame-source-form">' +
+      '<select name="kind" aria-label="Source type"><option value="direct">Direct video / HLS URL</option><option value="magnet">Magnet link</option></select>' +
+      '<input name="label" maxlength="60" placeholder="Source label (e.g. 1080p)" aria-label="Source label">' +
+      '<input name="url" type="url" placeholder="https://… or magnet:?…" required aria-label="Source URL">' +
+      '<button class="button button-primary" type="submit">＋ Add source</button></form>' +
+      '<p class="frame-source-hint">Sources are saved on this device. Add only media you own or are authorized to access.</p></section></div>' +
+      '<div class="frame-playback-foot">Direct sources require a browser-compatible format and CORS access. Browser torrents require WebRTC-capable peers.</div></section></div>';
+  }
+  function renderSources() {
+    const list = root.querySelector(".frame-source-list");
+    const sources = sourcesFor(activeItem);
+    if (!sources.length) {
+      list.innerHTML = '<p class="frame-no-sources">No sources added for this title yet.</p>';
+      return;
+    }
+    list.innerHTML = sources.map((source, index) =>
+      '<div class="frame-source-row"><button class="frame-source-play" type="button" data-play="' + index + '"><span>' +
+      (source.kind === "magnet" ? "◈" : "▶") + '</span><span><b>' + esc(source.label || (source.kind === "magnet" ? "Torrent source" : "Direct source")) +
+      '</b><small>' + (source.kind === "magnet" ? "WebTorrent / magnet" : esc(source.type || "Video URL")) + '</small></span></button>' +
+      '<button class="frame-source-remove" type="button" data-remove="' + index + '" aria-label="Remove source">×</button></div>'
+    ).join("");
+  }
+  function inferMime(url) {
+    const clean = url.split("?")[0].toLowerCase();
+    if (clean.endsWith(".m3u8")) return "application/x-mpegURL";
+    if (clean.endsWith(".webm")) return "video/webm";
+    if (clean.endsWith(".ogg") || clean.endsWith(".ogv")) return "video/ogg";
+    return "video/mp4";
+  }
+  async function ensurePlayer() {
+    loadCss();
+    const videojs = await loadVideoJs();
+    if (!player) {
+      player = videojs("frameVideo", {
+        controls: true, responsive: true, fluid: true, preload: "metadata",
+        playbackRates: [0.75, 1, 1.25, 1.5, 1.75, 2],
+        controlBar: { pictureInPictureToggle: true }
+      });
+      player.on("error", () => {
+        const err = player.error();
+        showMessage(err && err.message ? err.message : "This source could not be played. Check its format, URL, and CORS settings.", true);
+      });
+    }
+    return player;
+  }
+  async function playDirect(source) {
+    cleanupTorrentOnly();
+    showMessage("Loading direct stream…");
+    try {
+      const p = await ensurePlayer();
+      p.src({ src: source.url, type: source.mime || inferMime(source.url) });
+      p.ready(() => p.play().catch(() => showMessage("Press play to begin. Autoplay may be blocked by your browser.")));
+      showMessage("Source loaded. Press play if playback does not start automatically.");
+    } catch (error) { showMessage(error.message || "Unable to start the player.", true); }
+  }
+  function cleanupTorrentOnly() {
+    if (activeTorrent) { try { activeTorrent.destroy(); } catch {} activeTorrent = null; }
+    if (torrentClient) { try { torrentClient.destroy(); } catch {} torrentClient = null; }
+  }
+  async function playMagnet(source) {
+    cleanupTorrentOnly();
+    showMessage("Connecting to WebTorrent peers…");
+    try {
+      const module = await import("https://esm.sh/webtorrent@3.0.21/dist/webtorrent.min.js");
+      const WebTorrent = module.default || module.WebTorrent;
+      torrentClient = new WebTorrent();
+      activeTorrent = torrentClient.add(source.url, torrent => {
+        const file = torrent.files.find(f => /\.(mp4|m4v|webm|ogv|mov)$/i.test(f.name));
+        if (!file) {
+          showMessage("No browser-friendly video file found. Use the external magnet fallback.", true);
+          return;
+        }
+        const video = root.querySelector("#frameVideo");
+        if (!video) return;
+        showMessage("Connected to " + torrent.numPeers + " peer(s). Preparing " + file.name + "…");
+        file.renderTo(video, { autoplay: true }, error => {
+          if (error) showMessage(error.message || "Torrent video could not be rendered.", true);
+        });
+      });
+      activeTorrent.on("wire", () => showMessage("Connected to " + activeTorrent.numPeers + " peer(s). Buffering…"));
+      activeTorrent.on("error", error => showMessage(error.message || "Torrent connection failed.", true));
+      setTimeout(() => {
+        if (activeTorrent && activeTorrent.numPeers === 0) {
+          showMessage("No WebRTC peers found yet. This magnet may have only ordinary TCP/UDP peers; try the external client option.", true);
+        }
+      }, 12000);
+    } catch (error) {
+      showMessage("Browser torrent support could not load: " + (error.message || "unknown error"), true);
+    }
+  }
+  function playSource(source) {
+    if (source.kind === "magnet") {
+      playMagnet(source);
+      const foot = root.querySelector(".frame-playback-foot");
+      if (foot && !foot.querySelector(".frame-magnet-fallback")) {
+        const link = document.createElement("a");
+        link.className = "frame-magnet-fallback";
+        link.href = source.url;
+        link.textContent = "Open magnet in external torrent client ↗";
+        foot.appendChild(link);
+      }
+    } else {
+      const fallback = root.querySelector(".frame-magnet-fallback");
+      if (fallback) fallback.remove();
+      playDirect(source);
+    }
+  }
+  function open(item, options = {}) {
+    activeItem = item;
+    cleanupPlayback();
+    root.innerHTML = playerMarkup();
+    root.querySelector(".frame-playback-title").textContent = item.title || "FRAME player";
+    renderSources();
+    root.querySelector(".frame-playback-close").addEventListener("click", close);
+    root.querySelector(".frame-playback-backdrop").addEventListener("click", event => {
+      if (event.target.classList.contains("frame-playback-backdrop")) close();
+    });
+    root.querySelector(".frame-source-list").addEventListener("click", event => {
+      const play = event.target.closest("[data-play]");
+      const remove = event.target.closest("[data-remove]");
+      if (play) {
+        const source = sourcesFor(activeItem)[Number(play.dataset.play)];
+        if (source) playSource(source);
+      }
+      if (remove) {
+        const next = sourcesFor(activeItem).filter((_, i) => i !== Number(remove.dataset.remove));
+        writeSources(activeItem, next);
+        renderSources();
+      }
+    });
+    root.querySelector(".frame-source-form").addEventListener("submit", event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const kind = form.elements.kind.value;
+      const url = form.elements.url.value.trim();
+      const label = form.elements.label.value.trim();
+      const valid = kind === "magnet" ? url.startsWith("magnet:?") : /^https?:\/\//i.test(url);
+      if (!valid) { showMessage(kind === "magnet" ? "Enter a valid magnet URI." : "Enter a valid HTTP(S) video URL.", true); return; }
+      const sources = sourcesFor(activeItem);
+      sources.push({ kind, url, label: label || (kind === "magnet" ? "Torrent source" : "Direct source"), mime: kind === "direct" ? inferMime(url) : "" });
+      writeSources(activeItem, sources);
+      form.reset();
+      renderSources();
+      showMessage("Source saved on this device.");
+    });
+    root.querySelectorAll("[data-test]").forEach(button => button.addEventListener("click", () => {
+      const isHls = button.dataset.test === "hls";
+      playDirect({ kind: "direct", url: isHls ? TEST_HLS : TEST_MP4, label: isHls ? "Mux HLS test stream" : "Big Buck Bunny sample", mime: isHls ? "application/x-mpegURL" : "video/mp4" });
+    }));
+    document.body.style.overflow = "hidden";
+    if (options.manage) root.querySelector(".frame-source-editor input[name=label]").focus();
+    else if (sourcesFor(item).length) playSource(sourcesFor(item)[0]);
+    else showMessage("No source saved for this title. Try an authorized sample stream or add a source.");
+  }
+  function close() {
+    cleanupPlayback();
+    root.innerHTML = "";
+    document.body.style.overflow = "";
+    activeItem = null;
+  }
+  document.addEventListener("keydown", event => { if (event.key === "Escape" && root.firstElementChild) close(); });
+  window.FRAME_PLAYER = { open, close, sourcesFor };
+})();
