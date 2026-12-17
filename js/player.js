@@ -10,6 +10,8 @@
   let activeTorrent = null;
   let activeItem = null;
   let videoJsPromise = null;
+  let autoQueue = [];
+  let autoQueueIndex = -1;
 
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
@@ -141,10 +143,12 @@
       const bScore = (b.mbps || 0) * 0.75 - b.latency * 0.025;
       return bScore - aScore;
     });
+    autoQueue = healthy.map(result => result.source);
+    autoQueueIndex = 0;
     const best = healthy[0];
     const label = best.source.label || best.source.title || "Best available source";
-    showMessage("Selected " + label + " · " + Math.round(best.latency) + " ms response · " + (best.mbps ? best.mbps.toFixed(1) + " Mbps initial throughput" : "speed unavailable") + ". Starting playback…");
-    playSource(best.source);
+    showMessage("Best measured source: " + label + " · " + Math.round(best.latency) + " ms response · " + (best.mbps ? best.mbps.toFixed(1) + " Mbps initial throughput" : "speed unavailable") + ". " + healthy.length + " tested source(s); fallback is enabled.");
+    playDirect(best.source);
   }
   async function discoverSources() {
     const list = root.querySelector(".frame-discovered-list");
@@ -199,12 +203,25 @@
       });
       player.on("error", () => {
         const err = player.error();
-        showMessage(err && err.message ? err.message : "This source could not be played. Check its format, URL, and CORS settings.", true);
+        if (autoQueueIndex >= 0 && autoQueueIndex + 1 < autoQueue.length) {
+          autoQueueIndex += 1;
+          const next = autoQueue[autoQueueIndex];
+          showMessage("This source failed. Trying next server (" + (autoQueueIndex + 1) + "/" + autoQueue.length + ")…");
+          playDirect(next, true);
+          return;
+        }
+        autoQueue = [];
+        autoQueueIndex = -1;
+        showMessage(err && err.message ? err.message + " Check the format, URL, and CORS settings." : "This source could not be played. Check its format, URL, and CORS settings.", true);
       });
     }
     return player;
   }
-  async function playDirect(source) {
+  async function playDirect(source, isAutoFallback = false) {
+    if (!isAutoFallback) {
+      autoQueue = [];
+      autoQueueIndex = -1;
+    }
     cleanupTorrentOnly();
     showMessage("Loading direct stream…");
     try {
@@ -250,6 +267,8 @@
     }
   }
   function playSource(source) {
+    autoQueue = [];
+    autoQueueIndex = -1;
     if (source.kind === "magnet") {
       playMagnet(source);
       const foot = root.querySelector(".frame-playback-foot");
