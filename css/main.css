@@ -46,7 +46,7 @@ footer{border-top:1px solid var(--line);padding:24px clamp(22px,6vw,92px);displa
 .frame-test-row button{background:transparent;border:1px solid var(--line);color:#b7c0cb;padding:8px 10px;font-size:9px;cursor:pointer}
 .frame-test-row button:hover{border-color:var(--accent);color:var(--accent)}
 .frame-playback-foot{border-top:1px solid var(--line);margin-top:18px;padding-top:13px;color:#788391;font-size:9px;line-height:1.7}
-.frame-magnet-fallback{display:inline-block;margin-left:10px;color:var(--accent);text-decoration:underline}
+.frame-magnet-fallback,.frame-magnet-copy{display:inline-block;margin:8px 10px 0 0;padding:8px 11px;border:1px solid var(--accent);border-radius:8px;background:transparent;color:var(--accent);font:inherit;font-size:11px;text-decoration:none;cursor:pointer}
 @media(max-width:650px){.frame-playback-backdrop{padding:0;display:block}.frame-playback{min-height:100vh;max-height:none;padding:16px 13px;border:0}.frame-playback-head h2{font-size:18px}.frame-source-layout{grid-template-columns:1fr;gap:20px}.frame-video-wrap .video-js{aspect-ratio:16/9}.frame-magnet-fallback{display:block;margin:8px 0 0}}
 
 
