@@ -1,5 +1,7 @@
 (() => {
   const STORE_KEY = "frame.sources.v1";
+  const ADDON_KEY = "frame.addon.manifest.v1";
+  const DEFAULT_MANIFEST = "https://caching.stremio.net/publicdomainmovies.now.sh/manifest.json";
   const root = document.getElementById("playbackRoot");
   const TEST_MP4 = "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4";
   const TEST_HLS = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
@@ -69,7 +71,7 @@
       '<header class="frame-playback-head"><div><div class="eyebrow muted">NOW PLAYING</div><h2 class="frame-playback-title"></h2></div><button class="frame-playback-close" aria-label="Close player">×</button></header>' +
       '<div class="frame-video-wrap"><video id="frameVideo" class="video-js vjs-big-play-centered" controls playsinline preload="metadata"></video></div>' +
       '<div class="frame-player-status" role="status">Choose a source to start playback.</div>' +
-      '<section class="frame-discovery"><div class="frame-discovery-head"><div><div class="frame-panel-title">AUTOMATIC DISCOVERY</div><p class="frame-source-hint">Stremio-compatible public-domain addon</p></div><button type="button" class="frame-discover-button">↻ Find sources</button></div><div class="frame-discovered-list"><p class="frame-no-sources">Connecting to Stremio addon…</p></div></section>' +
+      '<section class="frame-discovery"><div class="frame-discovery-head"><div><div class="frame-panel-title">AUTOMATIC DISCOVERY</div><p class="frame-source-hint">Authorized Stremio-compatible addon</p></div><button type="button" class="frame-discover-button">↻ Find sources</button></div><div class="frame-addon-settings"><label for="frameAddonManifest">Addon manifest URL</label><div class="frame-addon-input-row"><input id="frameAddonManifest" type="url" inputmode="url" placeholder="https://…/manifest.json"><button type="button" class="frame-addon-save">Save</button></div><p class="frame-source-hint">FRAME currently accepts its verified public-domain addon manifest. Other providers must be reviewed for distribution rights before connection.</p></div><div class="frame-discovered-list"><p class="frame-no-sources">Connecting to Stremio addon…</p></div></section>' +
       '<div class="frame-source-layout"><section><div class="frame-panel-title">AVAILABLE SOURCES</div><div class="frame-source-list"></div>'
       '<div class="frame-test-row"><button type="button" data-test="mp4">Try sample MP4</button><button type="button" data-test="hls">Try sample HLS</button></div></section>' +
       '<section class="frame-source-editor"><div class="frame-panel-title">ADD A SOURCE</div><form class="frame-source-form">' +
@@ -103,7 +105,8 @@
     try {
       const params = new URLSearchParams({
         tmdbId: String(activeItem.tmdbId || ""),
-        mediaType: activeItem.mediaType || "movie"
+        mediaType: activeItem.mediaType || "movie",
+        manifestUrl: localStorage.getItem(ADDON_KEY) || DEFAULT_MANIFEST
       });
       const response = await fetch(RESOLVER_URL + "?" + params.toString());
       const data = await response.json().catch(() => ({}));
@@ -220,6 +223,20 @@
     root.querySelector(".frame-playback-title").textContent = item.title || "FRAME player";
     renderSources();
     root.querySelector(".frame-discover-button").addEventListener("click", discoverSources);
+    const manifestInput = root.querySelector("#frameAddonManifest");
+    manifestInput.value = localStorage.getItem(ADDON_KEY) || DEFAULT_MANIFEST;
+    root.querySelector(".frame-addon-save").addEventListener("click", () => {
+      const value = manifestInput.value.trim();
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol !== "https:" || !value.endsWith("/manifest.json")) throw new Error();
+        localStorage.setItem(ADDON_KEY, value);
+        showMessage("Manifest URL saved on this device. Checking provider compatibility…");
+        discoverSources();
+      } catch {
+        showMessage("Enter a valid HTTPS manifest URL ending in /manifest.json.", true);
+      }
+    });
     root.querySelector(".frame-discovered-list").addEventListener("click", event => {
       const button = event.target.closest("[data-discovered]");
       if (!button) return;
