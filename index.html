@@ -1,37 +1,87 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#090b10"><meta name="description" content="FRAME — your personal cinema library.">
-  <title>FRAME — Find your next film</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080a0f">
+  <meta name="description" content="FRAME — discover films, series and more.">
+  <title>FRAME — Your world of entertainment</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/main.css">
 </head>
-<body>
+<body class="frame-app">
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
   <header class="topbar">
-    <a class="brand" href="index.html" aria-label="FRAME home"><span class="brand-mark">F</span><span>FRAME</span></a>
-    <nav class="desktop-nav" aria-label="Main navigation"><a class="active" href="#home">Home</a><a href="#browse">Discover</a><a href="#my-list">My list</a></nav>
-    <div class="top-actions"><label class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg><input id="searchInput" type="search" placeholder="Search titles..." autocomplete="off"></label><button class="avatar" aria-label="Profile">T</button><button class="menu-toggle" id="menuToggle" aria-label="Open menu"><span></span><span></span></button></div>
+    <a class="brand" href="#home" aria-label="FRAME home"><span class="brand-mark">F</span><span>FRAME</span></a>
+    <nav class="desktop-nav" aria-label="Main navigation">
+      <a class="active" href="#home" data-page="home">Home</a>
+      <a href="#movies" data-page="movies">Movies</a>
+      <a href="#series" data-page="series">Series</a>
+      <a href="#anime" data-page="anime">Anime</a>
+      <a href="#live" data-page="live">Live TV</a>
+    </nav>
+    <div class="top-actions">
+      <label class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg><input id="searchInput" type="search" placeholder="Search anything..." autocomplete="off"></label>
+      <button class="avatar" id="profileButton" aria-label="Switch profile">T</button>
+      <button class="menu-toggle" id="menuToggle" aria-label="Open navigation"><span></span><span></span></button>
+    </div>
   </header>
+
   <main id="home">
-    <section class="hero" aria-label="Featured title">
-      <img class="hero-image" src="https://image.tmdb.org/t/p/original/rAiYTfKGqDCRIIqo664sY9XZIvQ.jpg" alt="" onerror="this.style.display='none'">
+    <section class="hero" id="hero" aria-label="Featured title">
+      <img class="hero-image" id="heroImage" src="https://image.tmdb.org/t/p/original/rAiYTfKGqDCRIIqo664sY9XZIvQ.jpg" alt="">
       <div class="hero-shade"></div>
-      <div class="hero-content"><div class="eyebrow"><span class="live-dot"></span> YOUR NEXT FAVORITE FILM</div><h1>Stories worth<br><em>staying in for.</em></h1><p class="hero-copy">A quieter way to find something extraordinary to watch. Explore your library, save what catches your eye, and pick up where you left off.</p><div class="hero-meta"><span>CURATED CINEMA</span><i></i><span>FILMS & SERIES</span><i></i><span>YOUR LIBRARY</span></div><div class="hero-buttons"><a class="button button-primary" href="#browse"><svg viewBox="0 0 24 24"><path d="m9 5 10 7-10 7z"></path></svg> Explore library</a><button class="button button-quiet" id="heroInfo">About FRAME <span>↗</span></button></div></div>
-      <div class="hero-index"><span>01</span><span class="index-line"></span><span>03</span></div>
+      <div class="hero-content">
+        <div class="eyebrow"><span class="live-dot"></span> YOUR ENTERTAINMENT SPACE</div>
+        <h1 id="heroTitle">Stories worth<br><em>staying in for.</em></h1>
+        <p class="hero-copy" id="heroCopy">Discover films, series and stories picked for your next night in.</p>
+        <div class="hero-meta" id="heroMeta"><span>FILMS</span><i></i><span>SERIES</span><i></i><span>ANIME</span></div>
+        <div class="hero-buttons"><button class="button button-primary" id="heroWatch">▶ Explore now</button><button class="button button-quiet" id="heroDetails">More info <span>↗</span></button></div>
+      </div>
+      <div class="hero-index"><span>01</span><span class="index-line"></span><span>FRAME</span></div>
     </section>
+
+    <section class="section continue-rail hidden" id="continueSection">
+      <div class="section-heading"><div><div class="eyebrow muted">PICK UP WHERE YOU LEFT OFF</div><h2>Continue <em>watching.</em></h2></div></div>
+      <div class="rail-grid" id="continueGrid"></div>
+    </section>
+
     <section class="section" id="browse">
-      <div class="section-heading"><div><div class="eyebrow muted">THE COLLECTION</div><h2>Find your <em>next watch.</em></h2></div><a class="text-link" href="#all">View all <span>↗</span></a></div>
-      <div class="filter-row" id="filters"><button class="filter active" data-filter="All">All titles</button><button class="filter" data-filter="Film">Films</button><button class="filter" data-filter="Series">Series</button><button class="filter" data-filter="Documentary">Documentaries</button></div>
+      <div class="section-heading"><div><div class="eyebrow muted" id="sectionEyebrow">MADE FOR YOUR NEXT WATCH</div><h2 id="sectionTitle">Explore <em>FRAME.</em></h2></div><span class="catalog-count" id="catalogCount"></span></div>
+      <div class="filter-row" id="filters">
+        <button class="filter active" data-filter="All">For you</button>
+        <button class="filter" data-filter="Film">Movies</button>
+        <button class="filter" data-filter="Series">Series</button>
+        <button class="filter" data-filter="Anime">Anime</button>
+        <button class="filter" data-filter="Documentary">Documentaries</button>
+      </div>
       <div class="movie-grid" id="movieGrid" aria-live="polite"></div>
       <div class="empty-state hidden" id="emptyState"><div class="empty-icon">⌕</div><h3>No titles found</h3><p>Try another search or choose a different category.</p></div>
     </section>
-    <section class="continue-section" id="my-list"><div class="continue-card"><div><div class="eyebrow muted">MAKE IT YOURS</div><h2>Your library.<br><em>Your pace.</em></h2><p>Save films for later and build a personal collection. Your list stays on this device.</p><button class="button button-outline" id="showSaved">View saved titles <span>↗</span></button></div><div class="continue-art"><div class="art-ring ring-a"></div><div class="art-ring ring-b"></div><div class="art-center">F<span>.</span></div><div class="art-caption">A PERSONAL<br>CINEMA SPACE</div></div></div></section>
+
+    <section class="section live-section hidden" id="livePage">
+      <div class="section-heading"><div><div class="eyebrow muted">LIVE CHANNELS</div><h2>Watch <em>live.</em></h2></div><button class="button button-outline" id="addChannel">＋ Add channel</button></div>
+      <p class="page-description">Add direct HLS or MP4 streams that you own or are authorized to access. Channels are saved on this device.</p>
+      <div class="live-grid" id="liveGrid"></div>
+      <div class="empty-state" id="liveEmpty"><h3>Your live lineup starts here</h3><p>Add an authorized HLS or MP4 stream to create your first channel.</p></div>
+    </section>
+
+    <section class="section library-section hidden" id="libraryPage">
+      <div class="section-heading"><div><div class="eyebrow muted">YOUR SPACE</div><h2>My <em>library.</em></h2></div></div>
+      <div class="library-tabs"><button class="filter active" data-library="saved">My list</button><button class="filter" data-library="history">Watch history</button></div>
+      <div class="movie-grid" id="libraryGrid"></div>
+      <div class="empty-state hidden" id="libraryEmpty"><h3>Nothing here yet</h3><p>Save a title or start watching to build your library.</p></div>
+    </section>
   </main>
-  <footer><a class="brand footer-brand" href="#home"><span class="brand-mark">F</span><span>FRAME</span></a><span>YOUR PERSONAL CINEMA LIBRARY</span><span class="footer-version">TMDB METADATA</span></footer>
-  <div class="modal-backdrop hidden" id="modalBackdrop"><section class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button class="modal-close" id="modalClose" aria-label="Close">×</button><div class="modal-poster" id="modalPoster"></div><div class="modal-body"><div class="eyebrow muted" id="modalType">TMDB TITLE</div><h2 id="modalTitle">Title</h2><div class="modal-meta" id="modalMeta"></div><p id="modalDescription"></p><div class="source-note"><span class="source-dot"></span> TMDB METADATA · STREMIO ADDON SOURCES</div><div class="modal-actions"><button class="button button-primary" id="watchButton">▶ Watch</button><button class="button button-outline" id="sourcesButton">Manage sources</button><button class="button button-quiet" id="saveButton">＋ Add to my list</button><button class="button button-quiet" id="closeDetails">Close</button></div></div></section></div>
+
+  <footer><a class="brand footer-brand" href="#home"><span class="brand-mark">F</span><span>FRAME</span></a><span>YOUR WORLD OF ENTERTAINMENT</span><span class="footer-version">METADATA BY TMDB</span></footer>
+
+  <div class="modal-backdrop hidden" id="modalBackdrop"><section class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button class="modal-close" id="modalClose" aria-label="Close">×</button><div class="modal-poster" id="modalPoster"></div><div class="modal-body"><div class="eyebrow muted" id="modalType">TITLE</div><h2 id="modalTitle">Title</h2><div class="modal-meta" id="modalMeta"></div><p id="modalDescription"></p><div class="source-note"><span class="source-dot"></span> METADATA BY TMDB · PLAYBACK FROM AUTHORIZED SOURCES</div><div class="modal-actions"><button class="button button-primary" id="watchButton">▶ Watch</button><button class="button button-outline" id="sourcesButton">Manage sources</button><button class="button button-quiet" id="saveButton">＋ Add to my list</button><button class="button button-quiet" id="closeDetails">Close</button></div></div></section></div>
+
+  <div class="profile-backdrop hidden" id="profileBackdrop"><section class="profile-dialog"><button class="modal-close" id="profileClose" aria-label="Close">×</button><div class="eyebrow muted">WHO'S WATCHING?</div><h2>Choose your <em>profile.</em></h2><div class="profile-list" id="profileList"></div><button class="button button-outline" id="addProfile">＋ Add profile</button><p class="profile-note">Profiles are stored locally on this device. Account sync will be added with Supabase Auth.</p></section></div>
   <div class="toast" id="toast" role="status"></div><div id="playbackRoot"></div>
   <script src="js/catalog.js"></script><script src="js/player.js"></script><script src="js/app.js"></script>
-</body></html>
+</body>
+</html>
