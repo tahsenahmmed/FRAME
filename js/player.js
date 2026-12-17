@@ -269,6 +269,10 @@
   function open(item, options = {}) {
     activeItem = item;
     cleanupPlayback();
+    if (options.source) {
+      const existing = sourcesFor(item);
+      if (!existing.some(source => source.url === options.source.url)) writeSources(item, [...existing, options.source]);
+    }
     root.innerHTML = playerMarkup();
     root.querySelector(".frame-playback-title").textContent = item.title || "FRAME player";
     renderSources();
@@ -332,10 +336,18 @@
     }));
     discoveredSources = [];
     document.body.style.overflow = "hidden";
-    discoverSources();
-    if (options.manage) root.querySelector(".frame-source-editor input[name=label]").focus();
-    else if (sourcesFor(item).length) playSource(sourcesFor(item)[0]);
-    else showMessage("No source saved for this title. Try an authorized sample stream or add a source.");
+    if (options.source) {
+      showMessage("Opening your live channel…");
+      playSource(options.source);
+    } else if (item.tmdbId) {
+      discoverSources();
+      if (options.manage) root.querySelector(".frame-source-editor input[name=label]").focus();
+      else if (sourcesFor(item).length) playSource(sourcesFor(item)[0]);
+      else showMessage("No source saved for this title. Add an authorized source to begin playback.");
+    } else {
+      showMessage("Add an authorized direct video or HLS source to begin playback.");
+      if (options.manage) root.querySelector(".frame-source-editor input[name=label]").focus();
+    }
   }
   function close() {
     cleanupPlayback();
