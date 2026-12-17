@@ -3,6 +3,8 @@
   const root = document.getElementById("playbackRoot");
   const TEST_MP4 = "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4";
   const TEST_HLS = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+  const RESOLVER_URL = "https://hdgawtdlquqjkxebxsat.supabase.co/functions/v1/frame-resolver";
+  let discoveredSources = [];
   let player = null;
   let torrentClient = null;
   let activeTorrent = null;
@@ -67,7 +69,8 @@
       '<header class="frame-playback-head"><div><div class="eyebrow muted">NOW PLAYING</div><h2 class="frame-playback-title"></h2></div><button class="frame-playback-close" aria-label="Close player">×</button></header>' +
       '<div class="frame-video-wrap"><video id="frameVideo" class="video-js vjs-big-play-centered" controls playsinline preload="metadata"></video></div>' +
       '<div class="frame-player-status" role="status">Choose a source to start playback.</div>' +
-      '<div class="frame-source-layout"><section><div class="frame-panel-title">AVAILABLE SOURCES</div><div class="frame-source-list"></div>' +
+      '<section class="frame-discovery"><div class="frame-discovery-head"><div><div class="frame-panel-title">AUTOMATIC DISCOVERY</div><p class="frame-source-hint">Authorized public-domain catalog</p></div><button type="button" class="frame-discover-button">↻ Find sources</button></div><div class="frame-discovered-list"><p class="frame-no-sources">Searching catalog…</p></div></section>' +
+      '<div class="frame-source-layout"><section><div class="frame-panel-title">AVAILABLE SOURCES</div><div class="frame-source-list"></div>'
       '<div class="frame-test-row"><button type="button" data-test="mp4">Try sample MP4</button><button type="button" data-test="hls">Try sample HLS</button></div></section>' +
       '<section class="frame-source-editor"><div class="frame-panel-title">ADD A SOURCE</div><form class="frame-source-form">' +
       '<select name="kind" aria-label="Source type"><option value="direct">Direct video / HLS URL</option><option value="magnet">Magnet link</option></select>' +
@@ -90,6 +93,34 @@
       '</b><small>' + (source.kind === "magnet" ? "WebTorrent / magnet" : esc(source.type || "Video URL")) + '</small></span></button>' +
       '<button class="frame-source-remove" type="button" data-remove="' + index + '" aria-label="Remove source">×</button></div>'
     ).join("");
+  }
+  async function discoverSources() {
+    const list = root.querySelector(".frame-discovered-list");
+    const button = root.querySelector(".frame-discover-button");
+    if (!list || !activeItem) return;
+    list.innerHTML = '<p class="frame-no-sources">Searching Internet Archive…</p>';
+    if (button) { button.disabled = true; button.textContent = "Searching…"; }
+    try {
+      const params = new URLSearchParams({ title: activeItem.title || "" });
+      const response = await fetch(RESOLVER_URL + "?" + params.toString());
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Source discovery failed.");
+      discoveredSources = Array.isArray(data.sources) ? data.sources : [];
+      if (!discoveredSources.length) {
+        list.innerHTML = '<p class="frame-no-sources">No matching public-domain streams found. You can still add your own source below.</p>';
+      } else {
+        list.innerHTML = discoveredSources.map((source, index) =>
+          '<div class="frame-source-row"><button class="frame-source-play" type="button" data-discovered="' + index + '"><span>▶</span><span><b>' +
+          esc(source.title) + '</b><small>' + esc(source.label) + (source.size ? ' · ' + (source.size / 1073741824).toFixed(2) + ' GB' : '') +
+          '</small></span></button><a class="frame-source-remove" href="' + esc(source.page) + '" target="_blank" rel="noopener" aria-label="View catalog item">↗</a></div>'
+        ).join("");
+      }
+      showMessage(discoveredSources.length + " catalog candidate(s) found. Check each item's rights before playback.");
+    } catch (error) {
+      list.innerHTML = '<p class="frame-no-sources">' + esc(error.message || "Source discovery is unavailable.") + '</p>';
+    } finally {
+      if (button) { button.disabled = false; button.textContent = "↻ Find sources"; }
+    }
   }
   function inferMime(url) {
     const clean = url.split("?")[0].toLowerCase();
@@ -182,6 +213,16 @@
     root.innerHTML = playerMarkup();
     root.querySelector(".frame-playback-title").textContent = item.title || "FRAME player";
     renderSources();
+    root.querySelector(".frame-discover-button").addEventListener("click", discoverSources);
+    root.querySelector(".frame-discovered-list").addEventListener("click", event => {
+      const button = event.target.closest("[data-discovered]");
+      if (!button) return;
+      const source = discoveredSources[Number(button.dataset.discovered)];
+      if (!source) return;
+      playSource(source);
+      const foot = root.querySelector(".frame-playback-foot");
+      if (foot) foot.innerHTML = 'Catalog: <a href="' + esc(source.page) + '" target="_blank" rel="noopener">View item and rights information ↗</a>';
+    });
     root.querySelector(".frame-playback-close").addEventListener("click", close);
     root.querySelector(".frame-playback-backdrop").addEventListener("click", event => {
       if (event.target.classList.contains("frame-playback-backdrop")) close();
@@ -218,7 +259,9 @@
       const isHls = button.dataset.test === "hls";
       playDirect({ kind: "direct", url: isHls ? TEST_HLS : TEST_MP4, label: isHls ? "Mux HLS test stream" : "Big Buck Bunny sample", mime: isHls ? "application/x-mpegURL" : "video/mp4" });
     }));
+    discoveredSources = [];
     document.body.style.overflow = "hidden";
+    discoverSources();
     if (options.manage) root.querySelector(".frame-source-editor input[name=label]").focus();
     else if (sourcesFor(item).length) playSource(sourcesFor(item)[0]);
     else showMessage("No source saved for this title. Try an authorized sample stream or add a source.");
